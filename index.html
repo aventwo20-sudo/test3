@@ -1,1 +1,63 @@
-ayam
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analisis Eulerian & CPP — Jaringan 20 Kota Jawa</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header>
+  <h1>Analisis Eulerian & Chinese Postman Problem</h1>
+  <p>Berapa km minimal untuk melewati semua ruas jalan antar 20 kota di Jawa, lalu kembali ke kota awal?</p>
+  <div id="stats" class="stats"></div>
+</header>
+
+<main>
+  <section class="map-wrap">
+    <div id="map"></div>
+    <div class="legend">
+      <span><i class="dot even"></i>Derajat genap</span>
+      <span><i class="dot odd"></i>Derajat ganjil</span>
+      <span><i class="line dup"></i>Ruas diulang (CPP)</span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Rute optimal</h2>
+    <div class="controls">
+      <label>Kota awal <select id="start"></select></label>
+      <button id="prev" aria-label="Langkah sebelumnya">‹</button>
+      <button id="play">Putar</button>
+      <button id="next" aria-label="Langkah berikutnya">›</button>
+    </div>
+    <p id="now" class="now"></p>
+    <ol id="route"></ol>
+  </section>
+</main>
+
+<section class="tables">
+  <div>
+    <h2>Analisis derajat kota</h2>
+    <p id="verdict" class="verdict"></p>
+    <table id="deg"></table>
+  </div>
+  <div>
+    <h2>Pasangan kota ganjil (matching minimum)</h2>
+    <table id="pairs"></table>
+    <p id="total" class="verdict"></p>
+  </div>
+  <div class="wide">
+    <h2>Data jarak</h2>
+    <p class="note">Jarak kolom "CSV" dari file asli. Kolom "Dipakai" sudah disesuaikan dengan jarak jalan sebenarnya bila selisihnya jauh.</p>
+    <table id="edges"></table>
+  </div>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="js/data.js"></script>
+<script src="js/algorithms.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
