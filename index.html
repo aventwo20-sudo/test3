@@ -1,63 +1,346 @@
-<!DOCTYPE html>
-<html lang="id">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Analisis Eulerian & CPP — Jaringan 20 Kota Jawa</title>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="css/style.css">
-</head>
-<body>
-<header>
-  <h1>Analisis Eulerian & Chinese Postman Problem</h1>
-  <p>Berapa km minimal untuk melewati semua ruas jalan antar 20 kota di Jawa, lalu kembali ke kota awal?</p>
-  <div id="stats" class="stats"></div>
-</header>
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analisis Eulerian CPP</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: judul, kontrol animasi, peta Jawa dengan rute berjalan, lalu empat tabel analisis (rute, derajat, pasangan ganjil, data jarak). */
+:root {
+  --bg: #f3f6f7; --fg: #14201f; --muted: #586867; --card: #ffffff; --rule: #d3dcdc;
+  --sea: #dde8ee; --land: #e8eee1; --coast: #b9c6bd;
+  --accent: #0a6b63; --warn: #c2392a; --cur: #1c5fd6;
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1516; --fg: #e5eded; --muted: #93a5a4; --card: #162021; --rule: #283938;
+    --sea: #12202a; --land: #1c2a27; --coast: #2f4540;
+    --accent: #3fc4b5; --warn: #ff7a66; --cur: #7aa7ff; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1516; --fg: #e5eded; --muted: #93a5a4; --card: #162021; --rule: #283938;
+  --sea: #12202a; --land: #1c2a27; --coast: #2f4540;
+  --accent: #3fc4b5; --warn: #ff7a66; --cur: #7aa7ff; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.5; margin: 0;
+  padding-block: 24px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 1100px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+h1 { font-family: var(--font-display); font-size: clamp(1.6rem, 5vw, 2.2rem); line-height: 1.1; margin: 0; text-wrap: balance; }
+h2 { font-family: var(--font-display); font-size: 1.2rem; margin: 0 0 8px; }
+.sub { color: var(--muted); margin: 6px 0 0; max-width: 64ch; }
+.stats { display: flex; flex-wrap: wrap; gap: 8px 32px; }
+.stat b { font-family: var(--font-display); font-size: 1.6rem; display: block; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.stat span { color: var(--muted); font-size: 0.78rem; letter-spacing: 0.04em; text-transform: uppercase; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+label { color: var(--muted); font-size: 0.9rem; }
+select, button { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--rule); border-radius: 6px; padding: 8px 12px; }
+button { cursor: pointer; font-weight: 600; min-width: 44px; }
+button.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+select:focus-visible, button:focus-visible, li:focus-visible { outline: 2px solid var(--cur); outline-offset: 2px; }
+.now { background: var(--card); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 16px; min-height: 64px; font-variant-numeric: tabular-nums; }
+.now b { font-family: var(--font-display); font-size: 1.1rem; }
+.mapbox { border: 1px solid var(--rule); border-radius: 8px; overflow-x: auto; background: var(--sea); }
+#map { display: block; width: 100%; min-width: 860px; height: auto; }
+#map text { font-family: var(--font-body); font-size: 11.5px; fill: var(--fg); paint-order: stroke; stroke: var(--sea); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+#map .land { fill: var(--land); stroke: var(--coast); stroke-width: 1.2; }
+#map .base { stroke: var(--muted); stroke-width: 1.4; opacity: 0.35; }
+#map .done { stroke: var(--accent); stroke-width: 3; opacity: 0.85; stroke-linecap: round; fill: none; }
+#map .ulang { stroke: var(--warn); stroke-dasharray: 7 5; }
+#map .cur { stroke: var(--cur); stroke-width: 5; opacity: 1; stroke-dasharray: none; }
+#map .node { fill: var(--card); stroke: var(--fg); stroke-width: 2; }
+#map .odd { stroke: var(--warn); }
+#map .start { fill: var(--accent); stroke: var(--accent); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 20px; color: var(--muted); font-size: 0.85rem; }
+.legend i { display: inline-block; width: 26px; border-top: 3px solid var(--accent); vertical-align: middle; margin-right: 6px; }
+.legend i.u { border-top-color: var(--warn); border-top-style: dashed; }
+.legend i.b { border-top-color: var(--cur); }
+.legend i.o { width: 12px; height: 12px; border: 2px solid var(--warn); border-radius: 50%; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 22px; align-items: start; }
+.box { min-width: 0; }
+.tablebox { overflow-x: auto; border: 1px solid var(--rule); border-radius: 8px; background: var(--card); }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 7px 12px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+th { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; }
+td.n, th.n { text-align: right; }
+tr:last-child td { border-bottom: 0; }
+.ganjil { color: var(--warn); font-weight: 600; }
+ol.rute { margin: 0; padding: 0; list-style: none; max-height: 420px; overflow-y: auto; border: 1px solid var(--rule); border-radius: 8px; background: var(--card); }
+ol.rute li { display: flex; gap: 10px; padding: 7px 12px; border-bottom: 1px solid var(--rule); cursor: pointer; font-variant-numeric: tabular-nums; }
+ol.rute li:last-child { border-bottom: 0; }
+ol.rute li.on { background: color-mix(in srgb, var(--cur) 18%, transparent); }
+ol.rute .no { color: var(--muted); min-width: 2ch; text-align: right; }
+ol.rute .km { margin-left: auto; color: var(--muted); }
+ol.rute .tag { color: var(--warn); font-size: 0.78rem; font-weight: 600; }
+.note { color: var(--muted); font-size: 0.86rem; max-width: 72ch; }
+</style>
 
-<main>
-  <section class="map-wrap">
-    <div id="map"></div>
-    <div class="legend">
-      <span><i class="dot even"></i>Derajat genap</span>
-      <span><i class="dot odd"></i>Derajat ganjil</span>
-      <span><i class="line dup"></i>Ruas diulang (CPP)</span>
-    </div>
-  </section>
+<div class="wrap">
+  <header>
+    <h1>Analisis Eulerian dan Chinese Postman Problem</h1>
+    <p class="sub">Berapa km minimal untuk melewati semua ruas jalan antar 20 kota di Jawa, lalu kembali ke kota awal?</p>
+  </header>
 
-  <section class="panel">
+  <div class="stats" id="stats"></div>
+
+  <section>
     <h2>Rute optimal</h2>
     <div class="controls">
-      <label>Kota awal <select id="start"></select></label>
-      <button id="prev" aria-label="Langkah sebelumnya">‹</button>
-      <button id="play">Putar</button>
-      <button id="next" aria-label="Langkah berikutnya">›</button>
+      <label for="awal">Kota awal</label>
+      <select id="awal"></select>
+      <button id="prev" type="button" aria-label="Langkah sebelumnya">‹</button>
+      <button id="play" class="primary" type="button">Putar</button>
+      <button id="next" type="button" aria-label="Langkah berikutnya">›</button>
     </div>
-    <p id="now" class="now"></p>
-    <ol id="route"></ol>
   </section>
-</main>
 
-<section class="tables">
-  <div>
-    <h2>Analisis derajat kota</h2>
-    <p id="verdict" class="verdict"></p>
-    <table id="deg"></table>
+  <div class="now" id="now" aria-live="polite"></div>
+  <div class="mapbox"><svg id="map" viewBox="0 0 1030 370" role="img" aria-label="Peta rute Chinese Postman di pulau Jawa"></svg></div>
+  <div class="legend">
+    <span><i></i>Ruas yang sudah dilewati</span>
+    <span><i class="u"></i>Ruas yang dilewati ulang</span>
+    <span><i class="b"></i>Langkah sekarang</span>
+    <span><i class="o"></i>Kota berderajat ganjil</span>
   </div>
-  <div>
-    <h2>Pasangan kota ganjil (matching minimum)</h2>
-    <table id="pairs"></table>
-    <p id="total" class="verdict"></p>
+
+  <div class="grid">
+    <section class="box"><h2>Urutan rute</h2><ol class="rute" id="urutan"></ol></section>
+    <div style="display:flex;flex-direction:column;gap:22px;min-width:0">
+      <section class="box"><h2>Pasangan kota ganjil (matching minimum)</h2><div class="tablebox" id="match"></div></section>
+      <section class="box"><h2>Analisis derajat kota</h2><div class="tablebox" id="derajat"></div></section>
+    </div>
   </div>
-  <div class="wide">
+
+  <section class="box">
     <h2>Data jarak</h2>
-    <p class="note">Jarak kolom "CSV" dari file asli. Kolom "Dipakai" sudah disesuaikan dengan jarak jalan sebenarnya bila selisihnya jauh.</p>
-    <table id="edges"></table>
-  </div>
-</section>
+    <p class="note">Kolom CSV adalah jarak dari file asli (hanya ada untuk 14 ruas pertama). Kolom Dipakai adalah jarak jalan dari Google Maps, dan itulah yang dihitung.</p>
+    <div class="tablebox" id="data"></div>
+  </section>
+</div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="js/data.js"></script>
-<script src="js/algorithms.js"></script>
-<script src="js/app.js"></script>
-</body>
+<script>
+/* ===== CORE (fungsi murni, tanpa DOM) ===== */
+var EDGES = [
+  ["Jakarta","Bandung",158,168],["Bandung","Cirebon",137,128],["Bandung","Yogyakarta",478,391],
+  ["Cirebon","Semarang",228,234],["Yogyakarta","Semarang",145,119],["Yogyakarta","Solo",71,65],
+  ["Solo","Semarang",107,92],["Semarang","Surabaya",351,308],["Solo","Malang",327,264],
+  ["Malang","Surabaya",95,89],["Jakarta","Bogor",62,59],["Bogor","Bandung",173,266],
+  ["Jakarta","Cirebon",223,243],["Cirebon","Yogyakarta",346,309],
+  ["Cirebon","Tegal",70,null],["Tegal","Semarang",157,null],["Yogyakarta","Purwokerto",166,null],
+  ["Solo","Madiun",113,null],["Madiun","Surabaya",165,null],["Madiun","Kediri",94,null],
+  ["Kediri","Malang",105,null],["Bandung","Tasikmalaya",110,null],["Bogor","Sukabumi",60,null],
+  ["Tegal","Pekalongan",66,null],["Pekalongan","Semarang",92,null],["Yogyakarta","Magelang",44,null],
+  ["Magelang","Semarang",84,null],["Surabaya","Probolinggo",107,null],["Probolinggo","Jember",96,null],
+  ["Jember","Banyuwangi",103,null],["Sukabumi","Bandung",94,null],["Tasikmalaya","Purwokerto",142,null],
+  ["Banyuwangi","Malang",305,null],["Solo","Magelang",84,null],["Banyuwangi","Probolinggo",198,null]
+];
+
+function analisis(edges) {
+  var names = [], seen = {};
+  edges.forEach(function (e) { [e[0], e[1]].forEach(function (n) { if (!seen[n]) { seen[n] = 1; names.push(n); } }); });
+  names.sort();
+  var deg = {}; names.forEach(function (n) { deg[n] = 0; });
+  edges.forEach(function (e) { deg[e[0]]++; deg[e[1]]++; });
+  var odd = names.filter(function (n) { return deg[n] % 2 === 1; });
+
+  // Floyd-Warshall dengan penunjuk langkah berikutnya
+  var d = {}, nxt = {};
+  names.forEach(function (u) { names.forEach(function (v) { d[u + "|" + v] = u === v ? 0 : Infinity; }); });
+  edges.forEach(function (e) {
+    var a = e[0], b = e[1], w = e[2];
+    if (w < d[a + "|" + b]) { d[a + "|" + b] = d[b + "|" + a] = w; nxt[a + "|" + b] = b; nxt[b + "|" + a] = a; }
+  });
+  names.forEach(function (k) { names.forEach(function (i) { names.forEach(function (j) {
+    if (d[i + "|" + k] + d[k + "|" + j] < d[i + "|" + j]) {
+      d[i + "|" + j] = d[i + "|" + k] + d[k + "|" + j];
+      nxt[i + "|" + j] = nxt[i + "|" + k];
+    }
+  }); }); });
+  function jalur(u, v) { var p = [u]; while (u !== v) { u = nxt[u + "|" + v]; p.push(u); } return p; }
+
+  // Matching sempurna berbobot minimum atas kota ganjil (DP bitmask)
+  var memo = {}, full = (1 << odd.length) - 1;
+  function mm(mask) {
+    if (mask === full) return { c: 0, p: [] };
+    if (memo[mask]) return memo[mask];
+    var i = 0; while ((mask >> i) & 1) i++;
+    var best = { c: Infinity, p: [] };
+    for (var j = i + 1; j < odd.length; j++) {
+      if ((mask >> j) & 1) continue;
+      var r = mm(mask | (1 << i) | (1 << j));
+      var c = r.c + d[odd[i] + "|" + odd[j]];
+      if (c < best.c) best = { c: c, p: [[odd[i], odd[j]]].concat(r.p) };
+    }
+    return (memo[mask] = best);
+  }
+  var match = mm(0);
+  var pasangan = match.p.map(function (pr) { return { a: pr[0], b: pr[1], km: d[pr[0] + "|" + pr[1]], jalur: jalur(pr[0], pr[1]) }; });
+
+  // Multigraf: ruas asli + salinan ruas sepanjang jalur pasangan
+  var multi = edges.map(function (e, i) { return { u: e[0], v: e[1], w: e[2], base: i, dup: false }; });
+  var idx = {};
+  edges.forEach(function (e, i) { idx[e[0] + "|" + e[1]] = i; idx[e[1] + "|" + e[0]] = i; });
+  pasangan.forEach(function (p) {
+    for (var s = 0; s < p.jalur.length - 1; s++) {
+      var x = p.jalur[s], y = p.jalur[s + 1], bi = idx[x + "|" + y];
+      multi.push({ u: x, v: y, w: edges[bi][2], base: bi, dup: true });
+    }
+  });
+  var total = edges.reduce(function (s, e) { return s + e[2]; }, 0);
+  return { names: names, deg: deg, odd: odd, pasangan: pasangan, multi: multi, total: total, tambahan: match.c };
+}
+
+function tur(multi, start) {
+  var adj = {}, used = multi.map(function () { return false; });
+  multi.forEach(function (e, i) { (adj[e.u] = adj[e.u] || []).push(i); (adj[e.v] = adj[e.v] || []).push(i); });
+  var stack = [{ v: start, e: null }], sirkuit = [];
+  while (stack.length) {
+    var top = stack[stack.length - 1], a = adj[top.v];
+    while (a.length && used[a[a.length - 1]]) a.pop();
+    if (a.length) {
+      var ei = a.pop(); used[ei] = true;
+      var m = multi[ei], other = m.u === top.v ? m.v : m.u;
+      stack.push({ v: other, e: ei });
+    } else sirkuit.push(stack.pop());
+  }
+  sirkuit.reverse();
+  var langkah = [], pakai = {};
+  for (var i = 1; i < sirkuit.length; i++) {
+    var m2 = multi[sirkuit[i].e];
+    var ulang = !!pakai[m2.base]; pakai[m2.base] = 1;
+    langkah.push({ dari: sirkuit[i - 1].v, ke: sirkuit[i].v, km: m2.w, ulang: ulang });
+  }
+  return langkah;
+}
+/* ===== AKHIR CORE ===== */
+
+var CITIES = {
+  Jakarta:[-6.2088,106.8456],Bogor:[-6.5971,106.8060],Sukabumi:[-6.9277,106.9300],Bandung:[-6.9175,107.6191],
+  Tasikmalaya:[-7.3274,108.2207],Cirebon:[-6.7063,108.5570],Tegal:[-6.8694,109.1402],Pekalongan:[-6.8886,109.6753],
+  Semarang:[-6.9667,110.4167],Purwokerto:[-7.4243,109.2396],Magelang:[-7.4797,110.2177],Yogyakarta:[-7.7956,110.3695],
+  Solo:[-7.5755,110.8243],Madiun:[-7.6298,111.5239],Kediri:[-7.8480,112.0178],Malang:[-7.9666,112.6326],
+  Surabaya:[-7.2575,112.7521],Probolinggo:[-7.7543,113.2159],Jember:[-8.1845,113.6680],Banyuwangi:[-8.2192,114.3691]
+};
+var LABEL = {
+  Jakarta:[-9,-7,"end"],Bogor:[-9,12,"end"],Sukabumi:[-9,13,"end"],Bandung:[0,-10,"middle"],
+  Tasikmalaya:[0,17,"middle"],Cirebon:[0,-10,"middle"],Tegal:[0,16,"middle"],Pekalongan:[0,-10,"middle"],
+  Semarang:[0,-10,"middle"],Purwokerto:[0,17,"middle"],Magelang:[-9,4,"end"],Yogyakarta:[-8,15,"end"],
+  Solo:[2,17,"middle"],Madiun:[-6,-9,"end"],Kediri:[0,17,"middle"],Malang:[0,17,"middle"],
+  Surabaya:[0,-11,"middle"],Probolinggo:[9,5,"start"],Jember:[0,17,"middle"],Banyuwangi:[0,17,"middle"]
+};
+var JAVA = [[105.99,-5.93],[106.2,-6.02],[106.6,-6.0],[106.85,-6.08],[107.2,-5.98],[107.7,-6.2],[108.2,-6.3],[108.45,-6.5],[108.6,-6.75],[109.1,-6.85],[109.65,-6.88],[110.0,-6.88],[110.4,-6.93],[110.6,-6.65],[110.75,-6.45],[111.1,-6.55],[111.5,-6.7],[112.0,-6.87],[112.4,-6.9],[112.65,-7.1],[112.75,-7.2],[112.85,-7.55],[113.1,-7.65],[113.6,-7.7],[114.0,-7.72],[114.4,-8.0],[114.45,-8.3],[114.45,-8.7],[114.3,-8.75],[113.9,-8.45],[113.5,-8.4],[113.0,-8.3],[112.5,-8.3],[112.0,-8.25],[111.5,-8.2],[111.0,-8.15],[110.6,-8.1],[110.3,-8.0],[110.0,-7.95],[109.5,-7.72],[109.0,-7.7],[108.5,-7.7],[108.2,-7.75],[107.8,-7.5],[107.4,-7.45],[107.0,-7.4],[106.6,-7.35],[106.4,-7.0],[106.0,-6.85],[105.5,-6.8],[105.3,-6.75],[105.5,-6.6],[105.8,-6.4],[105.95,-6.1]];
+var MADURA = [[112.72,-7.05],[113.2,-6.92],[113.7,-6.95],[113.95,-7.1],[113.9,-7.2],[113.4,-7.2],[112.85,-7.15]];
+
+var A = analisis(EDGES);
+var NS = "http://www.w3.org/2000/svg";
+var svg = document.getElementById("map");
+function px(n) { var c = CITIES[n]; return [(c[1] - 105.0) * 100 + 20, (-5.7 - c[0]) * 100 + 20]; }
+function el(name, attrs, parent) {
+  var e = document.createElementNS(NS, name);
+  for (var k in attrs) e.setAttribute(k, attrs[k]);
+  (parent || svg).appendChild(e); return e;
+}
+function poly(pts) { return pts.map(function (p) { var q = px2(p); return q[0].toFixed(1) + "," + q[1].toFixed(1); }).join(" "); }
+function px2(p) { return [(p[0] - 105.0) * 100 + 20, (-5.7 - p[1]) * 100 + 20]; }
+
+/* Statistik */
+document.getElementById("stats").innerHTML = [
+  [A.names.length, "kota"], [EDGES.length, "ruas jalan"], [A.odd.length, "kota derajat ganjil"],
+  [A.total.toLocaleString("id-ID"), "km semua ruas"], [A.tambahan.toLocaleString("id-ID"), "km tambahan"],
+  [(A.total + A.tambahan).toLocaleString("id-ID"), "km rute optimal"]
+].map(function (s) { return '<div class="stat"><b>' + s[0] + "</b><span>" + s[1] + "</span></div>"; }).join("");
+
+/* Peta dasar */
+el("polygon", { "class": "land", points: JAVA.map(function (p) { return px2(p).join(","); }).join(" ") });
+el("polygon", { "class": "land", points: MADURA.map(function (p) { return px2(p).join(","); }).join(" ") });
+EDGES.forEach(function (e) {
+  var a = px(e[0]), b = px(e[1]);
+  el("line", { "class": "base", x1: a[0], y1: a[1], x2: b[0], y2: b[1] });
+});
+var gRute = el("g", {});
+var nodeEls = {};
+A.names.forEach(function (n) {
+  var p = px(n), lb = LABEL[n];
+  nodeEls[n] = el("circle", { "class": "node" + (A.deg[n] % 2 ? " odd" : ""), cx: p[0], cy: p[1], r: 5.5 });
+  var t = el("text", { x: p[0] + lb[0], y: p[1] + lb[1], "text-anchor": lb[2] }); t.textContent = n;
+});
+
+/* Tabel */
+function tabel(head, rows, numCols) {
+  return "<table><thead><tr>" + head.map(function (h, i) { return "<th" + (numCols.indexOf(i) >= 0 ? ' class="n"' : "") + ">" + h + "</th>"; }).join("") +
+    "</tr></thead><tbody>" + rows.map(function (r) {
+      return "<tr>" + r.map(function (c, i) { return "<td" + (numCols.indexOf(i) >= 0 ? ' class="n"' : "") + ">" + c + "</td>"; }).join("") + "</tr>";
+    }).join("") + "</tbody></table>";
+}
+document.getElementById("derajat").innerHTML = tabel(["Kota", "Derajat", "Jenis"],
+  A.names.map(function (n) { return [n, A.deg[n], A.deg[n] % 2 ? '<span class="ganjil">ganjil</span>' : "genap"]; }), [1]);
+document.getElementById("match").innerHTML = tabel(["Pasangan", "Jalur terpendek", "km"],
+  A.pasangan.map(function (p) { return [p.a + " – " + p.b, p.jalur.join(" → "), p.km]; }).concat([["Total tambahan", "", A.tambahan]]), [2]);
+document.getElementById("data").innerHTML = tabel(["Kota asal", "Kota tujuan", "CSV (km)", "Dipakai (km)"],
+  EDGES.map(function (e) { return [e[0], e[1], e[3] === null ? "-" : e[3], e[2]]; }), [2, 3]);
+
+/* Pemilih kota awal dan animasi */
+var sel = document.getElementById("awal");
+A.names.forEach(function (n) { var o = document.createElement("option"); o.value = o.textContent = n; sel.appendChild(o); });
+sel.value = "Jakarta";
+var langkah = [], pos = 0, timer = null;
+var nowEl = document.getElementById("now"), listEl = document.getElementById("urutan"), playBtn = document.getElementById("play");
+
+function bangunTur() {
+  stop();
+  langkah = tur(A.multi, sel.value); pos = 0;
+  var cum = 0;
+  listEl.innerHTML = "";
+  langkah.forEach(function (s, i) {
+    cum += s.km; s.cum = cum;
+    var li = document.createElement("li"); li.tabIndex = 0; li.id = "st" + i;
+    li.innerHTML = '<span class="no">' + (i + 1) + "</span><span>" + s.dari + " → " + s.ke + "</span>" +
+      (s.ulang ? ' <span class="tag">ulang</span>' : "") + '<span class="km">' + s.km + " km</span>";
+    li.addEventListener("click", function () { pos = i + 1; gambar(); });
+    li.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pos = i + 1; gambar(); } });
+    listEl.appendChild(li);
+  });
+  gambar();
+}
+function gambar() {
+  while (gRute.firstChild) gRute.removeChild(gRute.firstChild);
+  for (var i = 0; i < pos; i++) {
+    var s = langkah[i], a = px(s.dari), b = px(s.ke);
+    el("line", { "class": "done" + (s.ulang ? " ulang" : "") + (i === pos - 1 ? " cur" : ""), x1: a[0], y1: a[1], x2: b[0], y2: b[1] }, gRute);
+  }
+  A.names.forEach(function (n) { nodeEls[n].classList.toggle("start", n === sel.value); });
+  var items = listEl.children;
+  for (var k = 0; k < items.length; k++) items[k].classList.toggle("on", k === pos - 1);
+  if (pos > 0 && items[pos - 1]) {
+    var it = items[pos - 1];
+    if (it.offsetTop < listEl.scrollTop || it.offsetTop + it.offsetHeight > listEl.scrollTop + listEl.clientHeight) listEl.scrollTop = it.offsetTop - 60;
+  }
+  var tot = A.total + A.tambahan;
+  if (pos === 0) nowEl.innerHTML = "<b>Mulai dari " + sel.value + "</b><br>Tekan Putar atau › untuk menjalankan rute. Total " + langkah.length + " langkah, " + tot.toLocaleString("id-ID") + " km.";
+  else {
+    var c = langkah[pos - 1];
+    nowEl.innerHTML = "<b>Langkah " + pos + " dari " + langkah.length + ": " + c.dari + " → " + c.ke + "</b>" + (c.ulang ? " (ruas dilewati ulang)" : "") +
+      "<br>" + c.km + " km. Jarak tempuh " + c.cum.toLocaleString("id-ID") + " dari " + tot.toLocaleString("id-ID") + " km." +
+      (pos === langkah.length ? " Rute selesai, kembali ke " + sel.value + "." : "");
+  }
+}
+function stop() { if (timer) { clearInterval(timer); timer = null; } playBtn.textContent = "Putar"; }
+function mulai() {
+  if (pos >= langkah.length) pos = 0;
+  playBtn.textContent = "Jeda";
+  timer = setInterval(function () { if (pos >= langkah.length) { stop(); return; } pos++; gambar(); }, 650);
+  if (pos < langkah.length) { pos++; gambar(); }
+}
+playBtn.addEventListener("click", function () { if (timer) stop(); else mulai(); });
+document.getElementById("prev").addEventListener("click", function () { stop(); if (pos > 0) { pos--; gambar(); } });
+document.getElementById("next").addEventListener("click", function () { stop(); if (pos < langkah.length) { pos++; gambar(); } });
+sel.addEventListener("change", bangunTur);
+bangunTur();
+</script>
+
 </html>
